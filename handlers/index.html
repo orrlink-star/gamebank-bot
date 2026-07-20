@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GameBank Admin</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: #1a1a2e;
+            color: #eee;
+            padding: 16px;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .header h1 { color: #e94560; font-size: 22px; }
+        .stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            background: #16213e;
+            border-radius: 12px;
+            padding: 14px;
+            text-align: center;
+        }
+        .stat-card .value { font-size: 24px; font-weight: bold; color: #e94560; }
+        .stat-card .label { font-size: 12px; color: #aaa; margin-top: 4px; }
+        .filters {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+        }
+        .filter-btn {
+            padding: 8px 16px;
+            border-radius: 20px;
+            border: none;
+            cursor: pointer;
+            font-size: 13px;
+            background: #16213e;
+            color: #aaa;
+            transition: all 0.2s;
+        }
+        .filter-btn.active { background: #e94560; color: white; }
+        .order-card {
+            background: #16213e;
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 10px;
+        }
+        .order-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        .order-id { font-weight: bold; color: #e94560; }
+        .order-status {
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: bold;
+        }
+        .status-pending { background: #ffc10733; color: #ffc107; }
+        .status-confirmed { background: #4caf5033; color: #4caf50; }
+        .status-cancelled { background: #f4433633; color: #f44336; }
+        .order-info { font-size: 13px; color: #ccc; line-height: 1.6; }
+        .order-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        .btn {
+            flex: 1;
+            padding: 10px;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: bold;
+            transition: opacity 0.2s;
+        }
+        .btn:active { opacity: 0.7; }
+        .btn-confirm { background: #4caf50; color: white; }
+        .btn-cancel { background: #f44336; color: white; }
+        .empty { text-align: center; padding: 40px; color: #666; }
+        .loading { text-align: center; padding: 40px; }
+        .spinner {
+            width: 40px; height: 40px;
+            border: 3px solid #16213e;
+            border-top-color: #e94560;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin: 0 auto 16px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #333;
+            color: white;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 14px;
+            z-index: 100;
+            animation: fadeIn 0.3s;
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateX(-50%) translateY(10px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🎮 GameBank Admin</h1>
+        <p style="color:#aaa;font-size:12px;">Мини-приложение управления заявками</p>
+    </div>
+
+    <div class="stats" id="stats">
+        <div class="stat-card">
+            <div class="value" id="stat-pending">0</div>
+            <div class="label">⏳ Ожидают</div>
+        </div>
+        <div class="stat-card">
+            <div class="value" id="stat-total">0</div>
+            <div class="label">📋 Всего заявок</div>
+        </div>
+    </div>
+
+    <div class="filters">
+        <button class="filter-btn active" onclick="filterOrders('all')">Все</button>
+        <button class="filter-btn" onclick="filterOrders('pending')">⏳ Ожидают</button>
+        <button class="filter-btn" onclick="filterOrders('confirmed')">✅ Подтвержд.</button>
+        <button class="filter-btn" onclick="filterOrders('cancelled')">❌ Отменены</button>
+    </div>
+
+    <div id="orders-container">
+        <div class="loading">
+            <div class="spinner"></div>
+            <p>Загрузка заявок...</p>
+        </div>
+    </div>
+
+    <div id="toast" style="display:none;"></div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+
+        let orders = [];
+        let currentFilter = 'all';
+
+        // Загружаем данные через Telegram WebApp
+        tg.onEvent('mainButtonClicked', () => {
+            tg.sendData(JSON.stringify({ action: 'refresh' }));
+        });
+
+        // Функция загрузки данных
+        function loadOrders() {
+            // В реальном проекте здесь будет запрос к вашему API
+            // Сейчас показываем демо-данные
+            const demoOrders = [
+                { id: 1, user_id: 123456, username: "player1", amount_rub: 500, amount_game: 500, status: "pending", created_at: "2026-07-20 15:30" },
+                { id: 2, user_id: 789012, username: "gamer99", amount_rub: 1000, amount_game: 1000, status: "confirmed", created_at: "2026-07-20 14:20" },
+                { id: 3, user_id: 345678, username: "pro_player", amount_rub: 300, amount_game: 300, status: "pending", created_at: "2026-07-20 16:00" },
+            ];
+            orders = demoOrders;
+            renderOrders();
+        }
+
+        function renderOrders() {
+            const container = document.getElementById('orders-container');
+            const filtered = currentFilter === 'all' ? orders : orders.filter(o => o.status === currentFilter);
+
+            document.getElementById('stat-pending').textContent = orders.filter(o => o.status === 'pending').length;
+            document.getElementById('stat-total').textContent = orders.length;
+
+            if (filtered.length === 0) {
+                container.innerHTML = '<div class="empty">📭 Нет заявок</div>';
+                return;
+            }
+
+            container.innerHTML = filtered.map(order => `
+                <div class="order-card">
+                    <div class="order-header">
+                        <span class="order-id">🧾 Заявка №${order.id}</span>
+                        <span class="order-status status-${order.status}">${getStatusText(order.status)}</span>
+                    </div>
+                    <div class="order-info">
+                        👤 @${order.username} (ID: ${order.user_id})<br>
+                        💰 ${order.amount_rub} ₽ → ${order.amount_game} RUB<br>
+                        📅 ${order.created_at}
+                    </div>
+                    ${order.status === 'pending' ? `
+                        <div class="order-actions">
+                            <button class="btn btn-confirm" onclick="confirmOrder(${order.id})">✅ Подтвердить</button>
+                            <button class="btn btn-cancel" onclick="cancelOrder(${order.id})">❌ Отменить</button>
+                        </div>
+                    ` : ''}
+                </div>
+            `).join('');
+        }
+
+        function getStatusText(status) {
+            const map = { pending: '⏳ Ожидает', confirmed: '✅ Подтверждена', cancelled: '❌ Отменена' };
+            return map[status] || status;
+        }
+
+        function filterOrders(filter) {
+            currentFilter = filter;
+            document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            renderOrders();
+        }
+
+        function confirmOrder(orderId) {
+            const order = orders.find(o => o.id === orderId);
+            if (order) {
+                order.status = 'confirmed';
+                renderOrders();
+                showToast(`✅ Заявка №${orderId} подтверждена!`);
+
+                // Отправляем данные в бота
+                tg.sendData(JSON.stringify({ action: 'confirm', order_id: orderId }));
+            }
+        }
+
+        function cancelOrder(orderId) {
+            const order = orders.find(o => o.id === orderId);
+            if (order) {
+                order.status = 'cancelled';
+                renderOrders();
+                showToast(`❌ Заявка №${orderId} отменена!`);
+
+                tg.sendData(JSON.stringify({ action: 'cancel', order_id: orderId }));
+            }
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.style.display = 'block';
+            setTimeout(() => { toast.style.display = 'none'; }, 2000);
+        }
+
+        // Загрузка при открытии
+        loadOrders();
+    </script>
+</body>
+</html>
