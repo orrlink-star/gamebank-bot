@@ -1,7 +1,7 @@
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton, WebAppInfo
 
 # URL веб-приложения (замените на свой после деплоя)
-WEBAPP_URL = "https://your-domain.com/webapp/index.html"
+WEBAPP_URL = "https://orrlink-star.github.io/gamebank-bot/"
 
 def main_menu():
     kb = ReplyKeyboardMarkup(
